@@ -183,6 +183,36 @@ Proof.
   congruence.
 Qed.
 
+(* refinement that always allocates to participants with the highest bids *)
+Definition assigned_participants (alloc : gmap resource (option participant)) : gset participant :=
+  map_fold (λ _ o s, match o with Some a => s ∪ {[a]} | _ => s end) ∅ alloc.
+
+Definition highest_bids (prior : gset participant) (chosen : gset participant) : Prop :=
+  ∀ a, a ∈ chosen → ∀ a', ¬ (a' ∈ chosen) → ¬ (a' ∈ prior) → bid a' ≤ bid a.
+
+Definition buy_resources' pr (alloc alloc' : gmap resource (option participant)) : Prop :=
+  ∃ alloc1 : gmap resource participant,
+    (* alloc' is obtained by adding new mappings alloc1 to alloc *)
+    alloc' = map_imap (λ r o, match alloc1 !! r with Some a => Some (Some a) | _ => Some o end) alloc ∧
+    (forall r a, alloc !! r = Some (Some a) → alloc1 !! r = None) ∧
+    (* only assign resources to participants who don't already have one *)
+    (∀ r a, alloc1 !! r = Some a → ∀ r', alloc !! r' ≠ Some (Some a)) ∧
+    (* only assign resources to participants who want to pay for them *)
+    (∀ r a, alloc1 !! r = Some a → pr ≤ bid a) ∧
+    (* don't leave any resources unassigned if someone wants to buy them *)
+    (∀ r, alloc1 !! r = None → alloc !! r = Some None →
+          (∀ a, pr ≤ bid a → ∃ r', alloc' !! r' = Some (Some a))) ∧
+    (* alloc1 chooses a maximal set of participant bids *)
+    (highest_bids (assigned_participants alloc) (map_fold (λ _ a s, s ∪ {[a]}) ∅ alloc1)).
+
+Definition market_step' (q q' : state) : Prop :=
+  buy_resources' q'.(price) (drop_resources q'.(price) q.(allocation)) q'.(allocation).
+
+Lemma highest_is_refinement : ∀ q q', market_step' q q' → market_step q q'.
+Proof.
+  intros ?? (alloc1 & ? & ? & ? & ? & ? & ?); exists alloc1; eauto.
+Qed.
+
 End big_step.
 
 (* buy is nondeterministic but always possible *)
