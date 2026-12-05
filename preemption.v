@@ -9,14 +9,6 @@
     or a pricing rule that falls at least as fast as it rises, which shortens
     the outage and so the charge period that is needed.
 
-    Part 1: the market.  event_lag2 of spot_market.v with three additions.
-    Part 2: the pricing rule.
-    Part 3: the attack, for any number of participants and resources.
-    Part 4: the repairs.  The price, for any market; who is served, for a
-            market with one resource.
-    Part 5: one concrete run that meets the hypotheses of Parts 3 and 4.
-    Part 6: what is left out.
-
     Nothing in this file is admitted.                                        *)
 
 From stdpp Require Import gmap.
@@ -62,10 +54,8 @@ Definition pricing_rule := state → state → Prop.
    back in the same step, at the old price. *)
 Definition asking (q : state) : nat := Nat.max (price q) (default 0 (announced q)).
 
-(* the allocation just before buying: users priced out by an announcement
-   have dropped, leavers have given their resources back, and Starting
-   resources have moved to Used.  Leaving comes before starting, so a user
-   who leaves during startup does no useful work. *)
+(* the allocation just before buying.  Leaving comes before starting, so a
+   user who leaves during startup does no useful work. *)
 Definition before_buying (q q' : state) : gmap resource (resource_state participant) :=
   l_start_resources participant resource
     (release (bids q')
@@ -90,24 +80,19 @@ Definition used_at (tr : nat → state) (i : nat) (a : participant) : Prop :=
 Definition given_at (tr : nat → state) (i : nat) (a : participant) : Prop :=
   ∃ r, alloc (tr i) !! r = Some (Starting a).
 
-(* a is billed at time i when the minimum charge period is m: it is doing
-   useful work, or it was given a resource less than m steps ago.
-   m = 0 is the naive rule, useful time only. *)
+(* a is billed at time i: it is doing useful work, or it was given a resource
+   less than m steps ago.  m = 0 is the naive rule, useful time only. *)
 Definition billed (m : nat) (tr : nat → state) (a : participant) (i : nat) : Prop :=
   used_at tr i a ∨ ∃ j, j ≤ i < j + m ∧ given_at tr j a.
 
-(* The conjecture, for a user v and a participant att: whenever v is without
-   service, att is being billed.
-   (this is about one run.  it is meant for a v that would be served at every
-   time if att were absent: see Part 6) *)
+(* The conjecture: whenever v is without service, att is being billed.
+   (this is about one run: see Part 6) *)
 Definition pays_while_out (m : nat) (tr : nat → state) (v att : participant) : Prop :=
   ∀ i, ¬ used_at tr i v → billed m tr att i.
 
 
 (** *** One step, for any pricing rule *)
 
-(* just before buying, a resource is unused, or in use by someone who had it
-   before the step, is still in the market, and was not priced out *)
 Lemma before_buying_lookup q q' r s :
   before_buying q q' !! r = Some s →
   s = Unused ∨
@@ -167,8 +152,6 @@ Proof.
   - right. by apply before_buying_lookup in Hpre.
 Qed.
 
-(* a user who has a resource, stays in the market, and is not priced out is
-   doing useful work on it after the step *)
 Lemma step_keeps R q q' r s0 a :
   p_market_step R q q' →
   alloc q !! r = Some s0 → user_of s0 = Some a → is_Some (bids q' !! a) →
@@ -180,8 +163,7 @@ Proof.
   rewrite Heq, map_lookup_imap, Hpre. simpl. rewrite Hunused; [done|]. by rewrite Hpre.
 Qed.
 
-(* if a resource is unsold after a step, everyone who accepts the asking
-   price has a resource *)
+(* unsold only if everyone who accepts the asking price has a resource *)
 Lemma step_sold R q q' r a :
   p_market_step R q q' → alloc q' !! r = Some Unused → asking q' ≤ bid (bids q') a →
   ∃ r' s', alloc q' !! r' = Some s' ∧ user_of s' = Some a.
@@ -218,8 +200,7 @@ Proof.
     + specialize (Hin pr Hpr). lia.
 Qed.
 
-(* a user with no resource is not doing useful work one step later: a new
-   resource has to start up first *)
+(* a user with no resource does no useful work one step later *)
 Lemma starts_first R q q' v r :
   p_market_step R q q' → holds_nothing (alloc q) v → alloc q' !! r ≠ Some (Used v).
 Proof.
@@ -229,8 +210,7 @@ Proof.
   by apply (Hnothing r s0).
 Qed.
 
-(* a participant who is not in the market has nothing, when the asking price
-   is positive *)
+(* a participant who is not in the market has nothing (asking price positive) *)
 Lemma left_holds_nothing R q q' a :
   p_market_step R q q' → bids q' !! a = None → 0 < asking q' →
   holds_nothing (alloc q') a.
@@ -248,12 +228,11 @@ Qed.
 Definition toward (up down p c : nat) : nat :=
   if decide (p < c) then Nat.min c (p + up) else Nat.max c (p - down).
 
-(* The rule.  [target] reads a price off the current bids: the price the
-   seller is heading for (for example the lowest bid that still wins a
-   resource).  When no price is pending, the seller moves toward it and
-   announces the result, unless that is the current price.  [up] and [down]
-   are the rates one would fit from price history; [target] is the part of
-   the rule a platform does not document. *)
+(* The rule.  [target] reads off the bids the price the seller is heading for
+   (for example the lowest winning bid); a platform does not document it.
+   When no price is pending, the seller announces the move toward it, unless
+   that is the current price.  [up] and [down] are the rates one would fit
+   from price history. *)
 Definition trail_rule (up down : nat) (target : gmap participant nat → nat) : pricing_rule :=
   λ q q', announced q = None →
     announced q' = (let t := toward up down (price q) (target (bids q')) in
@@ -280,8 +259,7 @@ Hypothesis Hrun : ∀ i, p_market_step (trail_rule up down target) (tr i) (tr (S
 Notation p i := (price (tr i)).
 Notation ann i := (announced (tr i)).
 
-(* a pending price takes effect in the next step, and nothing is announced
-   in that step *)
+(* a pending price takes effect in the next step, when nothing is announced *)
 Lemma price_pending i pr : ann i = Some pr → p (S i) = pr ∧ ann (S i) = None.
 Proof.
   intros Hann. destruct (Hrun i) as (Hprice & _).
@@ -300,8 +278,7 @@ Lemma ann_rule i :
                if decide (t = p i) then None else Some t).
 Proof. intros Hann. destruct (Hrun i) as (_ & Hrule & _). by apply Hrule. Qed.
 
-(* an announcement is made only when nothing is pending, and is the move
-   toward the target *)
+(* an announcement is made only when nothing is pending *)
 Lemma ann_some i a :
   ann (S i) = Some a →
   ann i = None ∧ a = toward up down (p i) (target (bids (tr (S i)))) ∧ a ≠ p i.
@@ -371,8 +348,6 @@ Proof.
     by apply above_next.
 Qed.
 
-(* so the asking price stays above b for as long as j falls of [down] do not
-   bring t1 down to b *)
 Lemma asking_high j i : b < t1 - j * down → 1 ≤ i ≤ 3 + 2 * j → b < asking (tr i).
 Proof.
   intros Hj Hi. destruct (decide (i = 1)) as [->|].
@@ -748,8 +723,7 @@ Qed.
 Local Ltac each_time i :=
   do 10 (destruct i as [|i]; [solve [lia | vm_compute; done | vm_compute; lia]|]).
 
-(* The attack: a minimum charge period shorter than 8 does not cover the
-   outage. *)
+(* The attack: a minimum charge period shorter than 8 does not cover it. *)
 Theorem slow_run_attacked m : m < 8 → ¬ pays_while_out m slow_run victim attacker.
 Proof.
   intros Hm.
@@ -782,34 +756,18 @@ Qed.
 
 (** ** Part 6. What is left out
 
-   1. Many resources, for the repairs.  [price_recovers] holds for any market.
-      That the victim is then served again ([repair_covers]) is proved for one
-      resource.  With several, someone else may take the freed resource, and
-      the argument needs unit demand (l2_buy_resources lets a participant with
-      no resource buy two at once) and a count of who is willing against how
-      many resources there are.
+   1. The repair for many resources.  [price_recovers] holds for any market;
+      [repair_covers] is for one resource.  With several, the argument needs
+      unit demand and a count of who is willing against how many resources.
 
-   2. The run without the attacker.  [pays_while_out] looks at one run, and
-      reads "v is not served" as harm.  In Part 4 this is justified by the
-      setting: at rest, with nobody else bidding P, v would be served at every
-      time.  In general harm is a comparison with a second run in which
-      everyone else bids the same and the attacker is absent.
+   2. The run without the attacker.  [pays_while_out] reads "v is not served"
+      as harm.  That is right in Part 4, where v would otherwise be served at
+      every time.  In general harm is a comparison with a second run.
 
-   3. Money.  The conjecture counts billed steps.  It does not compare what
-      the attacker pays with what the victim loses.
+   3. Money.  The conjecture counts billed steps, not amounts.
 
-   4. An attacker that stays.  Here the attacker is in the market for one
-      step.  If it stays, the price keeps rising, and the outage after it
-      leaves is longer than any fixed minimum charge period.
+   4. An attacker that stays.  The price keeps rising, and the outage after
+      it leaves is longer than any fixed minimum charge period.
 
-   5. No rise.  Part 4 assumes that a price above v's bid is announced at
-      time 1.  If the rule does not react to the attacker's bid, nothing
-      happens and there is nothing to cover.
-
-   6. [target] is a parameter.  The lowest winning bid is one choice; Part 5
-      uses the highest bid, which is the same thing with one resource.
-
-   7. The three additions of Part 1 are changes to event_lag2.  Without
-      leaving, the attacker does one step of useful work before it can go.
-      Without the asking price, a dropped user can buy back at the old price
-      in the same step, and then holds a resource it has been priced out of.  *)
+   5. No rise.  If the rule does not react to the attacker's bid, nothing
+      happens and there is nothing to cover.                                 *)
