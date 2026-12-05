@@ -11,8 +11,9 @@
 
     This file has the market, the pricing rule with a theorem on how fast the
     price comes back, and two runs that show the attack and both repairs.
-    preemption_general.v proves the attack and the billing repair for all
-    runs.
+    preemption_steps.v proves that this market keeps the properties of the
+    base market.  preemption_general.v proves the attack and the billing
+    repair for all runs.
 
     Nothing in this file is admitted.                                        *)
 
